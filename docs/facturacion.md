@@ -87,8 +87,8 @@ null porque ya están facturados).
 
 La fecha de los borradores es **el día en que se pulsa el botón**, no la
 `proxima_factura` del servicio: la fecha de una factura es la de su expedición,
-y el mes que cubre ya lo dice el periodo. Para que salgan el día que toca, hay
-que pulsarlo ese día (o, cuando exista, que lo haga el cron). Un servicio
+y el mes que cubre ya lo dice el periodo. Para que salgan el día que toca, lo
+hace n8n cada mañana (ver abajo). Un servicio
 contratado se puede editar (concepto, precio, cantidad, recurrencia y próxima
 factura); las facturas ya hechas no cambian porque sus líneas son copias.
 
@@ -97,6 +97,27 @@ emitir, no.** Entre una cosa y otra hay una persona comprobando que el mes es el
 que es y que nadie se ha dado de baja. Si se pulsa dos veces el mismo día, no
 duplica: antes de crear, mira si ya hay una factura viva para ese mismo periodo
 y cliente.
+
+## Generación automática
+
+El workflow «Facturación - Programada» (`n8n/workflows/facturacion-programada.json`)
+llama **cada mañana a las 7:00** a `POST /api/facturacion/generar`, con la
+cabecera `x-kivuk-token` (el mismo `PANEL_WEBHOOK_TOKEN` del resto de llamadas
+de n8n al panel). Corre todos los días y no solo el 3 porque cada servicio
+factura el día de su `proxima_factura`: un cliente dado de alta un 15 factura
+los 15.
+
+- **La lógica es una sola**, `app/src/lib/facturacion-recurrente.ts`, que usan el
+  botón (con la sesión de la agencia) y el endpoint (con `service_role`, para
+  todas las agencias). No vive en `acciones.ts` porque ese archivo es
+  `"use server"` y todo lo que exporta se puede llamar desde el navegador.
+- **No duplica.** Si ese día ya se pulsó el botón, el periodo ya tiene factura y
+  se omite. **No se pierde un día.** Si el servidor no corre, al día siguiente
+  recoge todo lo que venció antes.
+- **No emite.** Deja borradores y manda un correo a la agencia (al correo de sus
+  datos fiscales) con la lista y un enlace a cada uno.
+- **Si a un cliente no se le pudo crear el borrador**, el correo lo dice y el
+  endpoint responde 500, así que la ejecución sale en rojo en n8n.
 
 ## El PDF
 
@@ -149,8 +170,7 @@ de alta no ve una pantalla vacía.
   con Stripe como pasarela. Stripe cobra el total de la factura emitida aquí,
   sin generar facturas propias, y un webhook la marca como pagada. Todo en
   `docs/cobro-stripe.md`. Queda pendiente lanzar los cargos sin botón.
-- **Cron de la generación mensual.** El botón está; falta un workflow de n8n que
-  lo llame el día 1 y avise si un cliente se queda sin borrador.
+- ~~**Cron de la generación mensual.**~~ **Hecho**: ver «Generación automática».
 - **Aviso de vencidas.** Un recordatorio automático al cliente a los X días de
   pasarse la fecha, y a la agencia el resumen.
 - **Verifactu.** Desde 2026 el software de facturación en España tiene que

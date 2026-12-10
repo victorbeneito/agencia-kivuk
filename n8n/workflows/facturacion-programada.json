@@ -1,0 +1,70 @@
+{
+  "name": "Facturación - Programada",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "fp000001-0001-4001-8001-000000000001",
+      "name": "Cada mañana",
+      "notes": "A las 7:00 (hora de Madrid, GENERIC_TIMEZONE), todos los días y no solo el 3: cada servicio contratado factura el día de su «próxima factura», y cada cliente puede tener el suyo. Si un día el servidor no corre, al siguiente lo recoge igual: el panel busca todo lo que vence hoy o antes, y no duplica lo que ya tenga factura."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.PANEL_BASE_URL || \"http://panel:3000\" }}/api/facturacion/generar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-kivuk-token",
+              "value": "={{ $env.PANEL_WEBHOOK_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        220,
+        300
+      ],
+      "id": "fp000002-0002-4002-8002-000000000002",
+      "name": "Preparar borradores",
+      "notes": "Toda la lógica vive en el panel (lib/facturacion-recurrente.ts), la misma que el botón «Generar facturas del periodo». Deja borradores, no emite, y si ha creado alguno manda un correo a la agencia con la lista. Si a algún cliente no se le pudo crear, el panel responde 500 y esta ejecución sale en rojo."
+    }
+  ],
+  "connections": {
+    "Cada mañana": {
+      "main": [
+        [
+          {
+            "node": "Preparar borradores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

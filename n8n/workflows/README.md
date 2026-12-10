@@ -15,6 +15,7 @@ el panel de la agencia escribe por cliente.
 | `voz-vapi.json` | Adaptador entre las tool calls de Vapi (agente de voz) y la Agenda API. |
 | `catalogo-ingesta.json` | Recorre el sitemap de la tienda de un cliente y vuelca sus productos en `catalog_products`, con los tamaños, precios y stock de cada uno si es Odoo. |
 | `catalogo-programado.json` | Cada mañana a las 5:30 lanza la ingesta de cada cliente con sitemap, para que el stock y los precios sean los del día. |
+| `facturacion-programada.json` | Cada mañana a las 7:00 pide al panel (`/api/facturacion/generar`) los borradores de los servicios que facturan ese día. No emite: avisa por correo a la agencia. Detalle en `docs/facturacion.md`. |
 | `contenido-generar.json` | Elige productos del catálogo, pide los copys a la IA, manda renderizar la pieza y la deja pendiente de aprobación. |
 | `whatsapp-bot-v1-calendar.json` | Copia de seguridad de la primera versión (sin memoria, email ni disponibilidad). |
 | `agenda-api-v1-un-trabajador.json` | Copia de seguridad de la Agenda API anterior, la de un solo calendario por negocio. |

@@ -5,17 +5,19 @@ import { redirect } from "next/navigation";
 
 import { createClient } from "@/lib/supabase/server";
 import { generarPdfFactura } from "@/lib/factura-pdf";
+import {
+  diasHastaVencer,
+  generarBorradoresDelPeriodo,
+  recalcularFactura,
+} from "@/lib/facturacion-recurrente";
 import { KIVUK } from "@/lib/web/kivuk";
 import {
-  calcularTotales,
   DIAS_AVISO_SEPA,
   euros,
   fecha as formatoFecha,
-  mesesDe,
   nombreDelMes,
   num,
   sumarDias,
-  sumarMeses,
   type DatosFiscales,
   type Factura,
   type LineaFactura,
@@ -328,32 +330,7 @@ export async function borrarContratado(clientId: string, id: string) {
 
 /** Recalcula base, IVA, IRPF y total a partir de las líneas guardadas. */
 async function recalcular(invoiceId: string) {
-  const supabase = await createClient();
-
-  const [{ data: factura }, { data: lineas }] = await Promise.all([
-    supabase
-      .from("invoices")
-      .select("iva_pct, irpf_pct")
-      .eq("id", invoiceId)
-      .single(),
-    supabase
-      .from("invoice_items")
-      .select("cantidad, precio")
-      .eq("invoice_id", invoiceId),
-  ]);
-
-  if (!factura) return;
-
-  const totales = calcularTotales(
-    (lineas ?? []).map((l) => ({ cantidad: num(l.cantidad), precio: num(l.precio) })),
-    num(factura.iva_pct),
-    num(factura.irpf_pct)
-  );
-
-  await supabase
-    .from("invoices")
-    .update({ ...totales, updated_at: new Date().toISOString() })
-    .eq("id", invoiceId);
+  await recalcularFactura(await createClient(), invoiceId);
 }
 
 async function exigirBorrador(invoiceId: string) {
@@ -370,25 +347,6 @@ async function exigirBorrador(invoiceId: string) {
       "Esta factura ya está emitida y no se puede modificar. Anúlala y haz una nueva."
     );
   }
-}
-
-/**
- * Cuántos días después de la emisión vence una factura nueva.
- *
- * Domiciliada, vence el primer día en que se puede cargar: los
- * `DIAS_AVISO_SEPA` de aviso previo que pacta la orden firmada. Darle 15 días
- * no tiene sentido cuando el cliente no tiene que hacer nada. Antes tampoco
- * puede ser, porque la factura diría que vence un día en que aún no se puede
- * cobrar. Con transferencia, los «Días para pagar» del cliente o, si no tiene,
- * los de la agencia.
- */
-function diasHastaVencer(
-  formaPago: string,
-  perfil: { dias_vencimiento?: number | null } | null,
-  ajustes: { dias_vencimiento?: number | null } | null
-): number {
-  if (formaPago === "domiciliacion") return DIAS_AVISO_SEPA;
-  return perfil?.dias_vencimiento ?? ajustes?.dias_vencimiento ?? 15;
 }
 
 /**
@@ -946,144 +904,44 @@ export async function enviarFactura(id: string, destinatario?: string): Promise<
 // === Facturación recurrente ===
 
 /**
- * Prepara los borradores del periodo: una factura por cliente con todo lo que
- * le toca facturar hoy o antes.
- *
- * Deja borradores, no facturas emitidas. La generación es automática; darle al
- * botón de emitir, no. Entre una cosa y otra hay una persona mirando que el mes
- * es el que es y que nadie se ha dado de baja.
+ * El botón «Generar facturas del periodo». La lógica es la misma que usa n8n
+ * cada mañana (`lib/facturacion-recurrente.ts`); aquí va con la sesión de la
+ * agencia, así que la RLS sigue siendo la frontera.
  */
 export async function generarRecurrentes(): Promise<Resultado> {
   const agency = await agenciaActual();
   const supabase = await createClient();
-  const hoy = HOY();
-
-  const { data: clientes } = await supabase
-    .from("clients")
-    .select("id, name")
-    .eq("agency_id", agency.id);
-
-  if (!clientes?.length) return { ok: false, mensaje: "No hay clientes." };
-
-  const { data: contratados } = await supabase
-    .from("client_services")
-    .select("id, client_id, nombre, descripcion, precio, cantidad, recurrencia, proxima_factura")
-    .in(
-      "client_id",
-      clientes.map((c) => c.id)
-    )
-    .eq("estado", "activo")
-    .not("proxima_factura", "is", null)
-    .lte("proxima_factura", hoy);
-
-  if (!contratados?.length) {
-    return { ok: true, mensaje: "No hay nada pendiente de facturar hoy." };
-  }
-
-  const porCliente = new Map<string, typeof contratados>();
-  for (const c of contratados) {
-    porCliente.set(c.client_id, [...(porCliente.get(c.client_id) ?? []), c]);
-  }
-
   const ajustes = await ajustesDeAgencia(agency.id);
-  let creadas = 0;
-  const omitidos: string[] = [];
 
-  for (const [clientId, servicios] of porCliente) {
-    // El periodo lo marca el servicio que antes vencía: si algo lleva dos meses
-    // sin facturarse, la factura cubre desde entonces.
-    const inicio = servicios
-      .map((s) => s.proxima_factura as string)
-      .sort()[0]
-      .slice(0, 10);
-
-    // ¿Ya hay una factura viva para ese periodo? Darle dos veces al botón el
-    // mismo día no puede duplicar el cobro.
-    const { data: yaHay } = await supabase
-      .from("invoices")
-      .select("id")
-      .eq("client_id", clientId)
-      .eq("periodo_inicio", inicio)
-      .neq("estado", "anulada")
-      .maybeSingle();
-
-    if (yaHay) {
-      omitidos.push(clientes.find((c) => c.id === clientId)?.name ?? "cliente");
-      continue;
-    }
-
-    const { data: perfil } = await supabase
-      .from("client_billing_profiles")
-      .select("iva, irpf, dias_vencimiento, forma_pago")
-      .eq("client_id", clientId)
-      .maybeSingle();
-
-    const formaPago = perfil?.forma_pago ?? "transferencia";
-
-    const { data: factura, error } = await supabase
-      .from("invoices")
-      .insert({
-        agency_id: agency.id,
-        client_id: clientId,
-        fecha_emision: hoy,
-        fecha_vencimiento: sumarDias(hoy, diasHastaVencer(formaPago, perfil, ajustes)),
-        periodo_inicio: inicio,
-        periodo_fin: sumarDias(sumarMeses(inicio, 1), -1),
-        concepto: `Servicios de ${nombreDelMes(inicio)}`,
-        iva_pct: perfil?.iva ?? ajustes?.iva_por_defecto ?? 21,
-        irpf_pct: perfil?.irpf ?? ajustes?.irpf_por_defecto ?? 0,
-        forma_pago: formaPago,
-      })
-      .select("id")
-      .single();
-
-    if (error || !factura) continue;
-
-    await supabase.from("invoice_items").insert(
-      servicios.map((s, i) => ({
-        invoice_id: factura.id,
-        client_service_id: s.id,
-        concepto: s.nombre,
-        descripcion: s.descripcion,
-        cantidad: num(s.cantidad),
-        precio: num(s.precio),
-        posicion: i,
-      }))
-    );
-
-    await recalcular(factura.id);
-
-    // Y se adelanta el contador de cada servicio. Los de pago único se quedan a
-    // null: ya están facturados y no vuelven.
-    for (const s of servicios) {
-      const meses = mesesDe(s.recurrencia as Recurrencia);
-      await supabase
-        .from("client_services")
-        .update({
-          proxima_factura: meses
-            ? sumarMeses((s.proxima_factura as string).slice(0, 10), meses)
-            : null,
-        })
-        .eq("id", s.id);
-    }
-
-    creadas++;
-  }
+  const r = await generarBorradoresDelPeriodo(supabase, agency.id, ajustes, HOY());
 
   revalidatePath("/dashboard/facturacion");
 
-  if (!creadas) {
-    return {
-      ok: true,
-      mensaje: `Nada nuevo: ${omitidos.join(", ")} ya tenía factura de este periodo.`,
-    };
+  if (r.sinClientes) return { ok: false, mensaje: "No hay clientes." };
+
+  const fallos = r.fallidos.length
+    ? ` No se pudo crear el de: ${r.fallidos.join(", ")}.`
+    : "";
+
+  if (!r.creados.length) {
+    if (r.omitidos.length) {
+      return {
+        ok: !r.fallidos.length,
+        mensaje: `Nada nuevo: ${r.omitidos.join(", ")} ya tenía factura de este periodo.${fallos}`,
+      };
+    }
+    return r.fallidos.length
+      ? { ok: false, mensaje: fallos.trim() }
+      : { ok: true, mensaje: "No hay nada pendiente de facturar hoy." };
   }
 
+  const n = r.creados.length;
   return {
     ok: true,
     mensaje:
-      `${creadas} ${creadas === 1 ? "borrador creado" : "borradores creados"}.` +
-      (omitidos.length ? ` Omitidos por duplicado: ${omitidos.join(", ")}.` : "") +
+      `${n} ${n === 1 ? "borrador creado" : "borradores creados"}.` +
+      (r.omitidos.length ? ` Omitidos por duplicado: ${r.omitidos.join(", ")}.` : "") +
+      fallos +
       " Revísalos y emítelos.",
   };
 }
