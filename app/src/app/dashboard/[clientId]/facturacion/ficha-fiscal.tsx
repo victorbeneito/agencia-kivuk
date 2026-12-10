@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { FORMAS_PAGO } from "@/lib/facturacion";
+import { DIAS_AVISO_SEPA, FORMAS_PAGO } from "@/lib/facturacion";
 import { guardarDatosFiscalesCliente } from "@/app/dashboard/facturacion/acciones";
 
 /**
@@ -195,6 +195,10 @@ export function FichaFiscal({
                 defaultValue={perfil?.dias_vencimiento ?? ""}
                 placeholder="Por defecto"
               />
+              <p className="text-xs text-muted-foreground">
+                Solo para transferencia. Si va domiciliada, vence el día en que
+                ya se puede cargar: {DIAS_AVISO_SEPA} días después de emitirla.
+              </p>
             </div>
           </div>
 

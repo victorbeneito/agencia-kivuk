@@ -167,9 +167,13 @@ export function calcularTotales(
 export function estaVencida(f: {
   estado: EstadoFactura;
   fecha_vencimiento: string | null;
+  cobro_estado?: string | null;
 }): boolean {
   if (f.estado !== "emitida" && f.estado !== "enviada") return false;
   if (!f.fecha_vencimiento) return false;
+  // Con el cargo SEPA lanzado, el cliente ya ha pagado lo que le tocaba: el
+  // banco tarda unos días hábiles en confirmarlo y eso no es un retraso suyo.
+  if (f.cobro_estado === "en_curso") return false;
   return f.fecha_vencimiento < new Date().toISOString().slice(0, 10);
 }
 

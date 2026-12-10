@@ -136,6 +136,7 @@ export default async function FacturasClientePage({
               <EstadoFacturaBadge
                 estado={f.estado as EstadoFactura}
                 fechaVencimiento={f.fecha_vencimiento}
+                cobroEstado={f.cobro_estado}
               />
             </div>
 

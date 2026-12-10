@@ -187,6 +187,7 @@ export default async function FacturaPage({
           <EstadoFacturaBadge
             estado={factura.estado}
             fechaVencimiento={factura.fecha_vencimiento}
+            cobroEstado={factura.cobro_estado}
           />
           <Link
             href={`/dashboard/${factura.client_id}/facturacion`}

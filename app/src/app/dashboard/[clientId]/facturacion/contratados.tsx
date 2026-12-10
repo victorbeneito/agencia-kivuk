@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Pause, Play, Plus, Trash2 } from "lucide-react";
+import { Pause, Pencil, Play, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { euros, fecha, RECURRENCIAS, type Recurrencia } from "@/lib/facturacion";
 import {
+  actualizarContratado,
   borrarContratado,
   cambiarEstadoContratado,
   contratarServicio,
@@ -53,6 +54,7 @@ export function ServiciosContratados({
   catalogo: { id: string; nombre: string; precio: number; recurrencia: string }[];
 }) {
   const [anadiendo, setAnadiendo] = useState(false);
+  const [editando, setEditando] = useState<string | null>(null);
   const [elegido, setElegido] = useState("");
   const [pendiente, empezar] = useTransition();
 
@@ -68,7 +70,15 @@ export function ServiciosContratados({
           </p>
         )}
 
-        {contratados.map((c) => (
+        {contratados.map((c) =>
+          editando === c.id ? (
+            <EditarContratado
+              key={c.id}
+              clientId={clientId}
+              contratado={c}
+              alTerminar={() => setEditando(null)}
+            />
+          ) : (
           <div
             key={c.id}
             className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3"
@@ -97,6 +107,15 @@ export function ServiciosContratados({
             </div>
 
             <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={pendiente}
+                onClick={() => setEditando(c.id)}
+              >
+                <Pencil className="size-3.5" />
+                Editar
+              </Button>
               {c.estado === "activo" ? (
                 <Button
                   variant="ghost"
@@ -141,7 +160,8 @@ export function ServiciosContratados({
               </Button>
             </div>
           </div>
-        ))}
+          )
+        )}
       </div>
 
       {anadiendo ? (
@@ -255,5 +275,117 @@ export function ServiciosContratados({
         </Button>
       )}
     </div>
+  );
+}
+
+/** El formulario de corrección de un servicio ya contratado, en su propia fila. */
+function EditarContratado({
+  clientId,
+  contratado: c,
+  alTerminar,
+}: {
+  clientId: string;
+  contratado: Contratado;
+  alTerminar: () => void;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const id = (campo: string) => `${campo}-${c.id}`;
+
+  return (
+    <form
+      action={async (formData) => {
+        try {
+          await actualizarContratado(formData);
+          alTerminar();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "No se pudo guardar.");
+        }
+      }}
+      className="flex flex-col gap-4 rounded-lg border bg-card p-4"
+    >
+      <input type="hidden" name="client_id" value={clientId} />
+      <input type="hidden" name="id" value={c.id} />
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-2 sm:col-span-2">
+          <Label htmlFor={id("nombre")}>Concepto en la factura</Label>
+          <Input id={id("nombre")} name="nombre" defaultValue={c.nombre} required />
+        </div>
+
+        <div className="flex flex-col gap-2 sm:col-span-2">
+          <Label htmlFor={id("descripcion")}>Detalle (opcional)</Label>
+          <Input id={id("descripcion")} name="descripcion" defaultValue={c.descripcion ?? ""} />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={id("precio")}>Precio acordado (€, sin IVA)</Label>
+          <Input
+            id={id("precio")}
+            name="precio"
+            type="number"
+            step="0.01"
+            defaultValue={c.precio}
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={id("cantidad")}>Cantidad</Label>
+          <Input
+            id={id("cantidad")}
+            name="cantidad"
+            type="number"
+            step="0.01"
+            defaultValue={c.cantidad}
+          />
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={id("recurrencia")}>Facturación</Label>
+          <select
+            id={id("recurrencia")}
+            name="recurrencia"
+            defaultValue={c.recurrencia}
+            className={claseSelect}
+          >
+            {RECURRENCIAS.map((r) => (
+              <option key={r.valor} value={r.valor}>
+                {r.etiqueta}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {c.estado === "activo" && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor={id("proxima_factura")}>Próxima factura</Label>
+            <Input
+              id={id("proxima_factura")}
+              name="proxima_factura"
+              type="date"
+              defaultValue={c.proxima_factura?.slice(0, 10) ?? ""}
+            />
+            <p className="text-xs text-muted-foreground">
+              Desde ese día entra en «Generar facturas del periodo», y las
+              siguientes caen el mismo día de cada mes. Vacío: no se vuelve a
+              facturar.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <p className="text-sm text-muted-foreground">
+        Las facturas ya hechas no cambian. Un borrador que ya tenga este servicio
+        tampoco: corrígelo en el propio borrador o bórralo y vuelve a generarlo.
+      </p>
+
+      {error && <p className="text-sm text-destructive">{error}</p>}
+
+      <div className="flex gap-3">
+        <Button type="submit">Guardar</Button>
+        <Button type="button" variant="ghost" onClick={alTerminar}>
+          Cancelar
+        </Button>
+      </div>
+    </form>
   );
 }

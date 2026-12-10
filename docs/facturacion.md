@@ -67,7 +67,15 @@ borrador  ──emitir──►  emitida  ──enviar──►  enviada  ──
 
 «Vencida» no es un estado guardado: es una factura emitida o enviada cuyo
 vencimiento ya pasó. Se calcula al pintar. Guardarlo obligaría a un proceso
-nocturno que repasara la tabla, y podría quedarse desfasado.
+nocturno que repasara la tabla, y podría quedarse desfasado. Una factura con el
+cargo SEPA en curso no cuenta como vencida: el cliente ya ha pagado y es el
+banco el que tarda en confirmarlo.
+
+**El vencimiento depende de la forma de pago.** Con transferencia, los «Días
+para pagar» del cliente (o, si no tiene, los de la agencia). Domiciliada, vence
+el primer día en que se puede cargar: los `DIAS_AVISO_SEPA` (2) de aviso previo.
+Un día antes no puede ser, porque la factura diría que vence un día en que aún
+no se puede cobrar.
 
 ## Facturación recurrente
 
@@ -76,6 +84,13 @@ facturas del periodo»** busca todo lo que tenga esa fecha vencida, agrupa por
 cliente, crea **un borrador por cliente** con sus líneas y adelanta el contador
 según la recurrencia (mensual, trimestral, anual; los de pago único se quedan a
 null porque ya están facturados).
+
+La fecha de los borradores es **el día en que se pulsa el botón**, no la
+`proxima_factura` del servicio: la fecha de una factura es la de su expedición,
+y el mes que cubre ya lo dice el periodo. Para que salgan el día que toca, hay
+que pulsarlo ese día (o, cuando exista, que lo haga el cron). Un servicio
+contratado se puede editar (concepto, precio, cantidad, recurrencia y próxima
+factura); las facturas ya hechas no cambian porque sus líneas son copias.
 
 Deja borradores, no facturas emitidas. **La generación es automática; darle a
 emitir, no.** Entre una cosa y otra hay una persona comprobando que el mes es el

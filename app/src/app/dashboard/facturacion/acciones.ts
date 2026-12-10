@@ -250,6 +250,45 @@ export async function contratarServicio(formData: FormData) {
   revalidatePath(`/dashboard/${clientId}/facturacion`);
 }
 
+/**
+ * Corrige un servicio ya contratado: concepto, precio, cada cuánto y cuándo
+ * toca la siguiente factura. Las facturas ya hechas no cambian: sus líneas son
+ * copias, no enlaces a esta fila.
+ */
+export async function actualizarContratado(formData: FormData) {
+  const clientId = formData.get("client_id") as string;
+  const id = formData.get("id") as string;
+  const supabase = await createClient();
+
+  const nombre = ((formData.get("nombre") as string) ?? "").trim();
+  if (!nombre) throw new Error("El servicio contratado necesita un concepto.");
+
+  const cambios: Record<string, unknown> = {
+    nombre,
+    descripcion: ((formData.get("descripcion") as string) ?? "").trim(),
+    precio: num(formData.get("precio")),
+    cantidad: num(formData.get("cantidad")) || 1,
+    recurrencia: (formData.get("recurrencia") as Recurrencia) || "mensual",
+  };
+
+  // Solo viene en los activos: uno pausado no tiene siguiente factura hasta
+  // que se reanuda. Vacío significa «no volver a facturarlo».
+  if (formData.has("proxima_factura")) {
+    cambios.proxima_factura =
+      ((formData.get("proxima_factura") as string) || "").slice(0, 10) || null;
+  }
+
+  const { error } = await supabase
+    .from("client_services")
+    .update(cambios)
+    .eq("id", id)
+    .eq("client_id", clientId);
+
+  if (error) throw new Error(`No se pudo guardar: ${error.message}`);
+
+  revalidatePath(`/dashboard/${clientId}/facturacion`);
+}
+
 export async function cambiarEstadoContratado(
   clientId: string,
   id: string,
@@ -334,6 +373,25 @@ async function exigirBorrador(invoiceId: string) {
 }
 
 /**
+ * Cuántos días después de la emisión vence una factura nueva.
+ *
+ * Domiciliada, vence el primer día en que se puede cargar: los
+ * `DIAS_AVISO_SEPA` de aviso previo que pacta la orden firmada. Darle 15 días
+ * no tiene sentido cuando el cliente no tiene que hacer nada. Antes tampoco
+ * puede ser, porque la factura diría que vence un día en que aún no se puede
+ * cobrar. Con transferencia, los «Días para pagar» del cliente o, si no tiene,
+ * los de la agencia.
+ */
+function diasHastaVencer(
+  formaPago: string,
+  perfil: { dias_vencimiento?: number | null } | null,
+  ajustes: { dias_vencimiento?: number | null } | null
+): number {
+  if (formaPago === "domiciliacion") return DIAS_AVISO_SEPA;
+  return perfil?.dias_vencimiento ?? ajustes?.dias_vencimiento ?? 15;
+}
+
+/**
  * Crea un borrador para un cliente.
  *
  * `desdeServicios` mete de golpe todo lo que tiene contratado y activo, que es
@@ -352,7 +410,7 @@ export async function crearFactura(clientId: string, desdeServicios = true) {
     .maybeSingle();
 
   const hoy = HOY();
-  const dias = perfil?.dias_vencimiento ?? ajustes?.dias_vencimiento ?? 15;
+  const formaPago = perfil?.forma_pago ?? "transferencia";
 
   const { data: factura, error } = await supabase
     .from("invoices")
@@ -360,10 +418,10 @@ export async function crearFactura(clientId: string, desdeServicios = true) {
       agency_id: agency.id,
       client_id: clientId,
       fecha_emision: hoy,
-      fecha_vencimiento: sumarDias(hoy, dias),
+      fecha_vencimiento: sumarDias(hoy, diasHastaVencer(formaPago, perfil, ajustes)),
       iva_pct: perfil?.iva ?? ajustes?.iva_por_defecto ?? 21,
       irpf_pct: perfil?.irpf ?? ajustes?.irpf_por_defecto ?? 0,
-      forma_pago: perfil?.forma_pago ?? "transferencia",
+      forma_pago: formaPago,
       concepto: `Servicios de ${nombreDelMes(hoy)}`,
     })
     .select("id")
@@ -960,7 +1018,7 @@ export async function generarRecurrentes(): Promise<Resultado> {
       .eq("client_id", clientId)
       .maybeSingle();
 
-    const dias = perfil?.dias_vencimiento ?? ajustes?.dias_vencimiento ?? 15;
+    const formaPago = perfil?.forma_pago ?? "transferencia";
 
     const { data: factura, error } = await supabase
       .from("invoices")
@@ -968,13 +1026,13 @@ export async function generarRecurrentes(): Promise<Resultado> {
         agency_id: agency.id,
         client_id: clientId,
         fecha_emision: hoy,
-        fecha_vencimiento: sumarDias(hoy, dias),
+        fecha_vencimiento: sumarDias(hoy, diasHastaVencer(formaPago, perfil, ajustes)),
         periodo_inicio: inicio,
         periodo_fin: sumarDias(sumarMeses(inicio, 1), -1),
         concepto: `Servicios de ${nombreDelMes(inicio)}`,
         iva_pct: perfil?.iva ?? ajustes?.iva_por_defecto ?? 21,
         irpf_pct: perfil?.irpf ?? ajustes?.irpf_por_defecto ?? 0,
-        forma_pago: perfil?.forma_pago ?? "transferencia",
+        forma_pago: formaPago,
       })
       .select("id")
       .single();

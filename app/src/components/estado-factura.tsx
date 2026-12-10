@@ -21,13 +21,19 @@ const TONOS: Record<string, string> = {
 export function EstadoFacturaBadge({
   estado,
   fechaVencimiento,
+  cobroEstado,
   className,
 }: {
   estado: EstadoFactura;
   fechaVencimiento?: string | null;
+  cobroEstado?: string | null;
   className?: string;
 }) {
-  const vencida = estaVencida({ estado, fecha_vencimiento: fechaVencimiento ?? null });
+  const vencida = estaVencida({
+    estado,
+    fecha_vencimiento: fechaVencimiento ?? null,
+    cobro_estado: cobroEstado,
+  });
   const clave = vencida ? "vencida" : estado;
 
   return (

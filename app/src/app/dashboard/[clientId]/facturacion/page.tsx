@@ -70,7 +70,7 @@ export default async function FacturacionClientePage({
       .order("nombre"),
     supabase
       .from("invoices")
-      .select("id, numero, estado, fecha_emision, fecha_vencimiento, total, concepto")
+      .select("id, numero, estado, fecha_emision, fecha_vencimiento, total, concepto, cobro_estado")
       .eq("client_id", clientId)
       .order("created_at", { ascending: false }),
   ]);
@@ -204,6 +204,7 @@ export default async function FacturacionClientePage({
                       <EstadoFacturaBadge
                         estado={f.estado as EstadoFactura}
                         fechaVencimiento={f.fecha_vencimiento}
+                        cobroEstado={f.cobro_estado}
                       />
                     </TableCell>
                   </TableRow>

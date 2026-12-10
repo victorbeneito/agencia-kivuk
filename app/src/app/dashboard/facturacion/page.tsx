@@ -46,7 +46,7 @@ export default async function FacturacionPage() {
       supabase
         .from("invoices")
         .select(
-          "id, numero, estado, fecha_emision, fecha_vencimiento, total, concepto, client_id, clients(name)"
+          "id, numero, estado, fecha_emision, fecha_vencimiento, total, concepto, cobro_estado, client_id, clients(name)"
         )
         .order("created_at", { ascending: false })
         .limit(200),
@@ -77,7 +77,11 @@ export default async function FacturacionPage() {
     .reduce((t, f) => t + f.total, 0);
 
   const vencidas = lista.filter((f) =>
-    estaVencida({ estado: f.estado, fecha_vencimiento: f.fecha_vencimiento })
+    estaVencida({
+      estado: f.estado,
+      fecha_vencimiento: f.fecha_vencimiento,
+      cobro_estado: f.cobro_estado,
+    })
   );
 
   const borradores = lista.filter((f) => f.estado === "borrador").length;
@@ -203,6 +207,7 @@ export default async function FacturacionPage() {
                       <EstadoFacturaBadge
                         estado={f.estado}
                         fechaVencimiento={f.fecha_vencimiento}
+                        cobroEstado={f.cobro_estado}
                       />
                     </TableCell>
                   </TableRow>
