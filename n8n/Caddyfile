@@ -32,3 +32,12 @@ victor.agenciakivuk.com {
 www.agenciakivuk.com {
     redir https://agenciakivuk.com{uri} permanent
 }
+
+# Gestivuk: otro producto y otro repositorio (I:\Agentes\gestivuk). Su
+# contenedor va en su propio compose (~/gestivuk/deploy), enganchado a esta red.
+# gestivuk.com y www todavía apuntan al aparcamiento de Arsys: su redirección a
+# la app se añade aquí cuando el DNS apunte a este servidor.
+app.gestivuk.com {
+    encode zstd gzip
+    reverse_proxy gestivuk:3000
+}
