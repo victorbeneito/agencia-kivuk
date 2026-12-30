@@ -119,6 +119,7 @@ export type Factura = {
   stripe_payment_intent_id: string | null;
   cobro_iniciado_at: string | null;
   cobro_error: string | null;
+  updated_at?: string;
 };
 
 /** Céntimos enteros: sumar decimales de coma flotante acaba en 0,30000000004. */

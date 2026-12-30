@@ -438,9 +438,13 @@ export async function crearFactura(clientId: string, desdeServicios = true) {
   redirect(`/dashboard/facturacion/${factura.id}`);
 }
 
-export async function actualizarFactura(formData: FormData) {
+export async function actualizarFactura(formData: FormData): Promise<Resultado> {
   const id = formData.get("id") as string;
-  await exigirBorrador(id);
+  try {
+    await exigirBorrador(id);
+  } catch (e) {
+    return { ok: false, mensaje: (e as Error).message };
+  }
 
   const supabase = await createClient();
   const texto = (campo: string) => ((formData.get(campo) as string) ?? "").trim();
@@ -462,10 +466,11 @@ export async function actualizarFactura(formData: FormData) {
     })
     .eq("id", id);
 
-  if (error) throw new Error(`No se pudo guardar: ${error.message}`);
+  if (error) return { ok: false, mensaje: `No se pudo guardar: ${error.message}` };
 
   await recalcular(id);
   revalidatePath(`/dashboard/facturacion/${id}`);
+  return { ok: true, mensaje: "Cambios guardados correctamente." };
 }
 
 export async function anadirLinea(formData: FormData) {

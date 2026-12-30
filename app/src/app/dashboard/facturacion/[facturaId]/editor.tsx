@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,11 +46,31 @@ export function EditorFactura({
 }) {
   const [pendiente, empezar] = useTransition();
   const [editando, setEditando] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<{ ok: boolean; mensaje: string } | null>(null);
+  const [guardando, guardar] = useTransition();
+
+  // El «guardado» se va solo a los pocos segundos; un error se queda hasta el
+  // siguiente intento, que es cuando deja de importar.
+  useEffect(() => {
+    if (!aviso?.ok) return;
+    const t = setTimeout(() => setAviso(null), 4000);
+    return () => clearTimeout(t);
+  }, [aviso]);
 
   return (
     <div className="flex flex-col gap-6">
       <form
-        action={actualizarFactura}
+        // La clave cambia con cada guardado (`updated_at`), y el formulario se
+        // vuelve a montar con lo que ha quedado guardado. Sin ella, React 19
+        // restablece el formulario al terminar la acción con los valores con
+        // los que se pintó la primera vez: el desplegable de forma de pago
+        // volvía a «Domiciliación» aunque en la base ya ponía «Transferencia».
+        key={factura.updated_at ?? factura.id}
+        action={(formData) =>
+          guardar(async () => {
+            setAviso(await actualizarFactura(formData));
+          })
+        }
         className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       >
         <input type="hidden" name="id" value={factura.id} />
@@ -164,9 +184,22 @@ export function EditorFactura({
           />
         </div>
 
-        <Button type="submit" className="w-fit">
-          Guardar cambios
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" className="w-fit" disabled={guardando}>
+            {guardando ? "Guardando…" : "Guardar cambios"}
+          </Button>
+          {aviso && (
+            <p
+              role="status"
+              className={`flex items-center gap-1.5 text-sm ${
+                aviso.ok ? "text-emerald-700" : "text-destructive"
+              }`}
+            >
+              {aviso.ok && <CheckCircle2 className="size-4" />}
+              {aviso.mensaje}
+            </p>
+          )}
+        </div>
       </form>
 
       <div className="rounded-xl border bg-card">
