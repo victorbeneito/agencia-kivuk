@@ -55,8 +55,9 @@ cliente ve «40 €/h, -15 %» y no un precio rebajado sin explicación. El impo
 de la línea es `cantidad × precio × (1 − descuento/100)`, calculado siempre por
 `importeLinea()` en `lib/facturacion.ts`. Si alguna línea lleva descuento, el PDF
 y la vista enseñan la columna «Dto.» y, en los totales, la suma sin descontar y
-lo descontado antes de la base. En un borrador se pone al añadir la línea o en
-la columna «Dto. %» de la tabla.
+lo descontado antes de la base. En un borrador se pone al añadir la línea o
+editándola: cada línea de un borrador se puede corregir entera (concepto,
+detalle, cantidad, precio y descuento) sin borrarla ni perder su posición.
 
 ## El ciclo de vida
 

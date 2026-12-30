@@ -380,7 +380,10 @@ export async function crearFactura(clientId: string, desdeServicios = true) {
       iva_pct: perfil?.iva ?? ajustes?.iva_por_defecto ?? 21,
       irpf_pct: perfil?.irpf ?? ajustes?.irpf_por_defecto ?? 0,
       forma_pago: formaPago,
-      concepto: `Servicios de ${nombreDelMes(hoy)}`,
+      // «Servicios de diciembre» solo tiene sentido si la factura lleva lo
+      // contratado. Una en blanco es un trabajo puntual: su concepto lo
+      // escribe quien la hace, y un texto de relleno se cuela en la factura.
+      concepto: desdeServicios ? `Servicios de ${nombreDelMes(hoy)}` : "",
     })
     .select("id")
     .single();
@@ -502,33 +505,36 @@ function descuentoValido(valor: unknown): number {
   return n;
 }
 
-/** Pone o quita el descuento de una línea de un borrador. */
-export async function cambiarDescuentoLinea(
-  invoiceId: string,
-  lineaId: string,
-  descuento: number
-): Promise<Resultado> {
+/**
+ * Corrige una línea de un borrador: concepto, detalle, cantidad, precio y
+ * descuento. Antes había que añadir otra y borrar la mala, y la línea cambiaba
+ * de sitio en la factura.
+ */
+export async function actualizarLinea(formData: FormData) {
+  const invoiceId = formData.get("invoice_id") as string;
+  const lineaId = formData.get("id") as string;
   await exigirBorrador(invoiceId);
 
-  let pct: number;
-  try {
-    pct = descuentoValido(descuento);
-  } catch (e) {
-    return { ok: false, mensaje: (e as Error).message };
-  }
+  const concepto = ((formData.get("concepto") as string) ?? "").trim();
+  if (!concepto) throw new Error("La línea necesita un concepto.");
 
   const supabase = await createClient();
   const { error } = await supabase
     .from("invoice_items")
-    .update({ descuento_pct: pct })
+    .update({
+      concepto,
+      descripcion: ((formData.get("descripcion") as string) ?? "").trim(),
+      cantidad: num(formData.get("cantidad")) || 1,
+      precio: num(formData.get("precio")),
+      descuento_pct: descuentoValido(formData.get("descuento_pct")),
+    })
     .eq("id", lineaId)
     .eq("invoice_id", invoiceId);
 
-  if (error) return { ok: false, mensaje: `No se pudo guardar: ${error.message}` };
+  if (error) throw new Error(`No se pudo guardar la línea: ${error.message}`);
 
   await recalcular(invoiceId);
   revalidatePath(`/dashboard/facturacion/${invoiceId}`);
-  return { ok: true, mensaje: "Descuento guardado." };
 }
 
 export async function borrarLinea(invoiceId: string, lineaId: string) {
