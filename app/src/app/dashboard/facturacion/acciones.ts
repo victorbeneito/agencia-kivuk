@@ -485,6 +485,7 @@ export async function anadirLinea(formData: FormData) {
     descripcion: ((formData.get("descripcion") as string) ?? "").trim(),
     cantidad: num(formData.get("cantidad")) || 1,
     precio: num(formData.get("precio")),
+    descuento_pct: descuentoValido(formData.get("descuento_pct")),
     posicion: count ?? 0,
   });
 
@@ -492,6 +493,42 @@ export async function anadirLinea(formData: FormData) {
 
   await recalcular(invoiceId);
   revalidatePath(`/dashboard/facturacion/${invoiceId}`);
+}
+
+/** Un descuento de 0 a 100, con dos decimales. Lo que no sea eso se rechaza en vez de recortarse. */
+function descuentoValido(valor: unknown): number {
+  const n = Math.round(num(valor) * 100) / 100;
+  if (n < 0 || n > 100) throw new Error("El descuento tiene que estar entre 0 y 100 %.");
+  return n;
+}
+
+/** Pone o quita el descuento de una línea de un borrador. */
+export async function cambiarDescuentoLinea(
+  invoiceId: string,
+  lineaId: string,
+  descuento: number
+): Promise<Resultado> {
+  await exigirBorrador(invoiceId);
+
+  let pct: number;
+  try {
+    pct = descuentoValido(descuento);
+  } catch (e) {
+    return { ok: false, mensaje: (e as Error).message };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("invoice_items")
+    .update({ descuento_pct: pct })
+    .eq("id", lineaId)
+    .eq("invoice_id", invoiceId);
+
+  if (error) return { ok: false, mensaje: `No se pudo guardar: ${error.message}` };
+
+  await recalcular(invoiceId);
+  revalidatePath(`/dashboard/facturacion/${invoiceId}`);
+  return { ok: true, mensaje: "Descuento guardado." };
 }
 
 export async function borrarLinea(invoiceId: string, lineaId: string) {

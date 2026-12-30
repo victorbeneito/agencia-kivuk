@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   euros,
   FORMAS_PAGO,
+  importeLinea,
   num,
   type Factura,
   type LineaFactura,
@@ -22,7 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { actualizarFactura, anadirLinea, borrarLinea } from "../acciones";
+import { actualizarFactura, anadirLinea, borrarLinea, cambiarDescuentoLinea } from "../acciones";
 
 /**
  * Edición de un borrador.
@@ -173,6 +174,7 @@ export function EditorFactura({
               <TableHead>Concepto</TableHead>
               <TableHead className="text-right">Cant.</TableHead>
               <TableHead className="text-right">Precio</TableHead>
+              <TableHead className="text-right">Dto. %</TableHead>
               <TableHead className="text-right">Importe</TableHead>
               <TableHead />
             </TableRow>
@@ -194,8 +196,33 @@ export function EditorFactura({
                 <TableCell className="text-right tabular-nums">
                   {euros(num(l.precio))}
                 </TableCell>
+                <TableCell className="w-24 text-right">
+                  <Input
+                    aria-label={`Descuento de «${l.concepto}» (%)`}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    defaultValue={num(l.descuento_pct)}
+                    disabled={pendiente}
+                    className="h-8 w-20 text-right tabular-nums"
+                    // Se guarda al salir del campo o con Intro, no a cada tecla:
+                    // cada guardado recalcula la factura entera.
+                    onBlur={(e) => {
+                      const valor = num(e.currentTarget.value);
+                      if (valor === num(l.descuento_pct)) return;
+                      empezar(async () => {
+                        const r = await cambiarDescuentoLinea(factura.id, l.id!, valor);
+                        if (!r.ok) alert(r.mensaje);
+                      });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                  />
+                </TableCell>
                 <TableCell className="text-right font-medium tabular-nums">
-                  {euros(num(l.cantidad) * num(l.precio))}
+                  {euros(importeLinea(l))}
                 </TableCell>
                 <TableCell className="w-10">
                   <Button
@@ -212,7 +239,7 @@ export function EditorFactura({
             ))}
             {lineas.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="text-muted-foreground">
+                <TableCell colSpan={6} className="text-muted-foreground">
                   Sin líneas todavía. Una factura sin líneas no se puede emitir.
                 </TableCell>
               </TableRow>
@@ -260,6 +287,18 @@ export function EditorFactura({
               name="precio"
               type="number"
               step="0.01"
+              defaultValue={0}
+            />
+          </div>
+          <div className="flex w-20 flex-col gap-2">
+            <Label htmlFor="descuento-linea">Dto. %</Label>
+            <Input
+              id="descuento-linea"
+              name="descuento_pct"
+              type="number"
+              step="0.01"
+              min="0"
+              max="100"
               defaultValue={0}
             />
           </div>

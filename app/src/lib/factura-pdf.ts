@@ -5,6 +5,9 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 
 import {
   euros,
+  importeBrutoLinea,
+  importeLinea,
+  porcentaje,
   fecha,
   num,
   type DatosFiscales,
@@ -313,9 +316,15 @@ export async function generarPdfFactura({
   // Bordes derechos de cada columna numérica. El importe necesita sitio para
   // «10.000,00 €» en negrita sin pisar el precio, y el precio lo mismo con la
   // cantidad: con menos de ~80 puntos entre bordes, las cifras se tocan.
+  //
+  // La columna del descuento solo aparece si alguna línea lo lleva: en una
+  // factura normal sería una columna vacía. Con ella, precio y cantidad se
+  // corren a la izquierda lo que ocupa «12,5 %» más su aire.
+  const conDescuento = lineas.some((l) => num(l.descuento_pct) > 0);
   const xImporte = derecha;
-  const xPrecioDer = derecha - 90;
-  const xCantidadDer = derecha - 170;
+  const xDescuentoDer = derecha - 90;
+  const xPrecioDer = conDescuento ? derecha - 145 : derecha - 90;
+  const xCantidadDer = conDescuento ? derecha - 225 : derecha - 170;
   const anchoConcepto = xCantidadDer - 40 - (MARGEN + 6);
 
   pagina.drawRectangle({
@@ -328,11 +337,14 @@ export async function generarPdfFactura({
   texto(ctx, "CONCEPTO", MARGEN + 6, y, { size: 8, negrita: true, color: SUAVE });
   textoDerecha(ctx, "CANT.", xCantidadDer, y, { size: 8, negrita: true, color: SUAVE });
   textoDerecha(ctx, "PRECIO", xPrecioDer, y, { size: 8, negrita: true, color: SUAVE });
+  if (conDescuento) {
+    textoDerecha(ctx, "DTO.", xDescuentoDer, y, { size: 8, negrita: true, color: SUAVE });
+  }
   textoDerecha(ctx, "IMPORTE", xImporte, y, { size: 8, negrita: true, color: SUAVE });
   y -= 24;
 
   for (const linea of [...lineas].sort((a, b) => a.posicion - b.posicion)) {
-    const importe = num(linea.cantidad) * num(linea.precio);
+    const importe = importeLinea(linea);
     const titulo = partir(linea.concepto, negrita, 9.5, anchoConcepto);
     const detalle = linea.descripcion
       ? partir(linea.descripcion, normal, 8.5, anchoConcepto)
@@ -341,6 +353,9 @@ export async function generarPdfFactura({
     texto(ctx, titulo[0] ?? "", MARGEN + 6, y, { negrita: true });
     textoDerecha(ctx, String(num(linea.cantidad)), xCantidadDer, y);
     textoDerecha(ctx, euros(num(linea.precio)), xPrecioDer, y);
+    if (num(linea.descuento_pct) > 0) {
+      textoDerecha(ctx, `-${porcentaje(linea.descuento_pct)}`, xDescuentoDer, y);
+    }
     textoDerecha(ctx, euros(importe), xImporte, y, { negrita: true });
 
     let yLinea = y - 12;
@@ -368,10 +383,18 @@ export async function generarPdfFactura({
   y -= 6;
   const xRotulo = derecha - 200;
 
-  const filas: [string, string, boolean][] = [
+  const filas: [string, string, boolean][] = [];
+  if (conDescuento) {
+    // Lo que valía sin descuento y lo que se descuenta, antes de la base: el
+    // cliente ve de un vistazo lo que se ahorra con el pack.
+    const bruto = lineas.reduce((t, l) => t + importeBrutoLinea(l), 0);
+    filas.push(["Suma", euros(bruto), false]);
+    filas.push(["Descuentos", `-${euros(bruto - num(factura.base))}`, false]);
+  }
+  filas.push(
     ["Base imponible", euros(factura.base), false],
-    [`IVA ${num(factura.iva_pct)}%`, euros(factura.iva), false],
-  ];
+    [`IVA ${num(factura.iva_pct)}%`, euros(factura.iva), false]
+  );
   if (num(factura.irpf_pct) > 0) {
     filas.push([`Retención IRPF ${num(factura.irpf_pct)}%`, `-${euros(factura.irpf)}`, false]);
   }

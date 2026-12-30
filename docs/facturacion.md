@@ -48,6 +48,16 @@ Un tipo de IVA y uno de IRPF **por factura**, no por línea. Una agencia factura
 servicios, todos al mismo tipo; permitir tipos mezclados complicaría la pantalla
 y el PDF a cambio de un caso que aquí no se da.
 
+**El descuento va por línea, en porcentaje** (migración `0037`,
+`invoice_items.descuento_pct`). Es lo que pide el reglamento de facturación:
+el precio unitario y, aparte, el descuento que no esté incluido en él. Así el
+cliente ve «40 €/h, -15 %» y no un precio rebajado sin explicación. El importe
+de la línea es `cantidad × precio × (1 − descuento/100)`, calculado siempre por
+`importeLinea()` en `lib/facturacion.ts`. Si alguna línea lleva descuento, el PDF
+y la vista enseñan la columna «Dto.» y, en los totales, la suma sin descontar y
+lo descontado antes de la base. En un borrador se pone al añadir la línea o en
+la columna «Dto. %» de la tabla.
+
 ## El ciclo de vida
 
 ```

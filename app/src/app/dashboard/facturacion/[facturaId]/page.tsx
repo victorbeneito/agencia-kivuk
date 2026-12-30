@@ -8,7 +8,10 @@ import { EstadoFacturaBadge } from "@/components/estado-factura";
 import {
   euros,
   fecha,
+  importeBrutoLinea,
+  importeLinea,
   num,
+  porcentaje,
   type DatosFiscales,
   type Factura,
   type LineaFactura,
@@ -124,6 +127,10 @@ export default async function FacturaPage({
   };
   const lineas = (lineasRaw ?? []) as LineaFactura[];
   const esBorrador = factura.estado === "borrador";
+  // Si alguna línea lleva descuento, se enseña su columna y, en los totales, la
+  // suma sin descontar y lo que se ha descontado: el cliente ve lo que ahorra.
+  const conDescuento = lineas.some((l) => num(l.descuento_pct) > 0);
+  const sumaBruta = lineas.reduce((t, l) => t + importeBrutoLinea(l), 0);
 
   // En un borrador todavía no hay copia congelada de los datos fiscales: se
   // enseñan los actuales como anticipo de lo que saldrá al emitir.
@@ -258,6 +265,7 @@ export default async function FacturaPage({
                 <TableHead>Concepto</TableHead>
                 <TableHead className="text-right">Cant.</TableHead>
                 <TableHead className="text-right">Precio</TableHead>
+                {conDescuento && <TableHead className="text-right">Dto.</TableHead>}
                 <TableHead className="text-right">Importe</TableHead>
               </TableRow>
             </TableHeader>
@@ -278,8 +286,13 @@ export default async function FacturaPage({
                   <TableCell className="text-right tabular-nums">
                     {euros(num(l.precio))}
                   </TableCell>
+                  {conDescuento && (
+                    <TableCell className="text-right tabular-nums">
+                      {num(l.descuento_pct) > 0 ? porcentaje(l.descuento_pct) : ""}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right font-medium tabular-nums">
-                    {euros(num(l.cantidad) * num(l.precio))}
+                    {euros(importeLinea(l))}
                   </TableCell>
                 </TableRow>
               ))}
@@ -289,6 +302,18 @@ export default async function FacturaPage({
       )}
 
       <div className="ml-auto flex w-full max-w-sm flex-col gap-1 rounded-xl border bg-card p-5 text-sm">
+        {conDescuento && (
+          <>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Suma</span>
+              <span className="tabular-nums">{euros(sumaBruta)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Descuentos</span>
+              <span className="tabular-nums">-{euros(sumaBruta - num(factura.base))}</span>
+            </div>
+          </>
+        )}
         <div className="flex justify-between">
           <span className="text-muted-foreground">Base imponible</span>
           <span className="tabular-nums">{euros(factura.base)}</span>

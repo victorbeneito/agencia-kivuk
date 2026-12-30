@@ -82,6 +82,8 @@ export type LineaFactura = {
   descripcion: string;
   cantidad: number;
   precio: number;
+  /** Porcentaje de 0 a 100 (0037). 0 = sin descuento. */
+  descuento_pct?: number | null;
   posicion: number;
 };
 
@@ -144,20 +146,46 @@ export function fecha(iso: string | null | undefined): string {
   return `${d}/${m}/${a}`;
 }
 
+type LineaImporte = { cantidad: unknown; precio: unknown; descuento_pct?: unknown };
+
+/**
+ * Lo que suma una línea: cantidad × precio, menos su descuento, en céntimos.
+ *
+ * La única fórmula del importe de una línea. La usan los totales, el editor, la
+ * vista de la factura y el PDF: si cada uno multiplicara por su cuenta, bastaría
+ * con que uno se olvidara del descuento para que la línea no cuadrara con la
+ * base.
+ */
+export function importeLinea(l: LineaImporte): number {
+  const bruto = num(l.cantidad) * num(l.precio);
+  const descuento = Math.min(100, Math.max(0, num(l.descuento_pct)));
+  return redondear(bruto * (1 - descuento / 100));
+}
+
+/** Lo que valdría una línea sin su descuento. */
+export function importeBrutoLinea(l: LineaImporte): number {
+  return redondear(num(l.cantidad) * num(l.precio));
+}
+
+/** «15 %», «12,5 %». Para pintar el descuento de una línea. */
+export function porcentaje(n: unknown): string {
+  return `${new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(num(n))} %`;
+}
+
 /**
  * Base, IVA, IRPF y total de una factura.
  *
- * El IRPF se calcula sobre la base, no sobre la base más el IVA: es una
- * retención a cuenta del emisor, no un impuesto sobre el total.
+ * La base es la suma de las líneas ya descontadas: el IVA se paga sobre lo que
+ * se cobra, no sobre la tarifa. El IRPF se calcula sobre la base, no sobre la
+ * base más el IVA: es una retención a cuenta del emisor, no un impuesto sobre
+ * el total.
  */
 export function calcularTotales(
-  lineas: { cantidad: number; precio: number }[],
+  lineas: LineaImporte[],
   ivaPct: number,
   irpfPct: number
 ) {
-  const base = redondear(
-    lineas.reduce((t, l) => t + num(l.cantidad) * num(l.precio), 0)
-  );
+  const base = redondear(lineas.reduce((t: number, l) => t + importeLinea(l), 0));
   const iva = redondear((base * num(ivaPct)) / 100);
   const irpf = redondear((base * num(irpfPct)) / 100);
   return { base, iva, irpf, total: redondear(base + iva - irpf) };

@@ -56,13 +56,16 @@ export async function recalcularFactura(
 ): Promise<number> {
   const [{ data: factura }, { data: lineas }] = await Promise.all([
     supabase.from("invoices").select("iva_pct, irpf_pct").eq("id", invoiceId).single(),
-    supabase.from("invoice_items").select("cantidad, precio").eq("invoice_id", invoiceId),
+    supabase
+      .from("invoice_items")
+      .select("cantidad, precio, descuento_pct")
+      .eq("invoice_id", invoiceId),
   ]);
 
   if (!factura) return 0;
 
   const totales = calcularTotales(
-    (lineas ?? []).map((l) => ({ cantidad: num(l.cantidad), precio: num(l.precio) })),
+    lineas ?? [],
     num(factura.iva_pct),
     num(factura.irpf_pct)
   );
